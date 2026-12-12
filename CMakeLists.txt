@@ -15,6 +15,11 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Nothing here uses C++20 modules. wxWidgets' cmake_minimum_required
+# enables module scanning (CMP0155), which adds a dependency scan per
+# C++ source and, with CMake 4.5, builds the std module for wxbase.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
 # Pin C to gnu17 so wxWidgets' bundled C deps (zlib, libpng, libjpeg,
 # libtiff, expat) don't trip GCC's C23 default and emit a flood of
 # -Wold-style-definition warnings on their K&R-era function signatures.
