@@ -61,7 +61,7 @@ set(wxUSE_WEBVIEW   OFF CACHE BOOL "" FORCE)  # skip WebKit on macOS
 # submodules to recurse.
 FetchContent_Declare(
     wxWidgets
-    URL      https://github.com/wxWidgets/wxWidgets/releases/download/v3.2.10/wxWidgets-3.2.10.tar.bz2
-    URL_HASH SHA256=d66e929569947a4a5920699539089a9bda83a93e5f4917fb313a61f0c344b896
+    URL      https://github.com/wxWidgets/wxWidgets/releases/download/v3.4.0/wxWidgets-3.4.0.tar.bz2
+    URL_HASH SHA256=e23668b201f7be4379db70006e307414657a1739300c3720f5915947533031f9
 )
 FetchContent_MakeAvailable(wxWidgets)

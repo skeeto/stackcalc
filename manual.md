@@ -24,9 +24,9 @@ mouse is only used to resize the window or drag the splitter sash
 between the two panes.
 
 Stackcalc automatically persists its session (stack, variables, trail,
-precision, word size, display settings, window size, splitter position)
-when you quit, and restores it on next launch. The state file lives in
-the platform-appropriate user data directory:
+precision, word size, display settings, window size, splitter position,
+appearance) when you quit, and restores it on next launch. The state file
+lives in the platform-appropriate user data directory:
 
 | Platform | Path |
 |---|---|

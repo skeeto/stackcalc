@@ -9,6 +9,7 @@
 #include <wx/fontenum.h>
 #include <wx/stdpaths.h>
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <sstream>
 #include <string>
@@ -100,6 +101,18 @@ bool parse_window_line(const std::string& s, int& w, int& h, int& sash) {
     return std::sscanf(s.c_str() + pos, "(window %d %d %d)",
                        &w, &h, &sash) == 3;
 }
+
+#if wxCHECK_VERSION(3, 3, 0)
+// Pull "(appearance N)" out of saved contents (0 = System, 1 = Light,
+// 2 = Dark — see StackCalcApp in gui_app.hpp). The persistence module
+// ignores this form as unknown, exactly like "(window ...)" above.
+// Returns true if found and parsed.
+bool parse_appearance_line(const std::string& s, int& n) {
+    size_t pos = s.find("(appearance ");
+    if (pos == std::string::npos) return false;
+    return std::sscanf(s.c_str() + pos, "(appearance %d)", &n) == 1;
+}
+#endif
 
 } // anon namespace
 
@@ -237,6 +250,10 @@ StackCalcFrame::StackCalcFrame()
         out << "(window " << GetClientSize().GetWidth()
             << " "        << GetClientSize().GetHeight()
             << " "        << splitter_->GetSashPosition() << ")\n";
+#if wxCHECK_VERSION(3, 3, 0)
+        out << "(appearance " << static_cast<int>(wxGetApp().appearance())
+            << ")\n";
+#endif
         write_state_file(state_file_path(), out.str());
         e.Skip();  // continue normal close handling
     });
@@ -515,6 +532,52 @@ void StackCalcFrame::build_menus() {
     mode->AppendSeparator();
     add_action(mode, "Set Precision from Top", "p");
     add_action(mode, "Set Word Size from Top", "bw");
+
+#if wxCHECK_VERSION(3, 3, 0)
+    // ---- Appearance (wx 3.4 dark mode) ----
+    // Radio choice: follow the OS setting or force light/dark. wxMSW
+    // re-themes existing windows on the fly; the choice is persisted in
+    // the state file on close and honoured at the next startup. The
+    // entries array is function-scope static so the lambdas below can
+    // reference it for their whole lifetime (Bind handlers outlive this
+    // function; locals would dangle).
+    auto* appearance = new wxMenu();
+    static constexpr struct {
+        const char*       label;
+        wxApp::Appearance value;
+    } kAppearanceEntries[] = {
+        { "&System", wxApp::Appearance::System },
+        { "&Light",  wxApp::Appearance::Light  },
+        { "&Dark",   wxApp::Appearance::Dark   },
+    };
+    constexpr size_t kNumAppearance =
+        sizeof(kAppearanceEntries) / sizeof(kAppearanceEntries[0]);
+    std::array<wxMenuItem*, kNumAppearance> appearance_items{};
+    auto* the_app = &wxGetApp();
+    for (size_t i = 0; i < kNumAppearance; ++i) {
+        auto* mi = appearance->AppendRadioItem(
+            wxID_ANY, kAppearanceEntries[i].label);
+        mi->Check(the_app->appearance() == kAppearanceEntries[i].value);
+        appearance_items[i] = mi;
+    }
+    for (size_t i = 0; i < kNumAppearance; ++i) {
+        appearance->Bind(wxEVT_MENU,
+            [the_app, appearance_items,
+             value = kAppearanceEntries[i].value](wxCommandEvent&) {
+                if (the_app->apply_appearance(value)) return;
+                // wx refused the switch (port without dark-mode
+                // support): undo its radio check of the refused item
+                // and re-mark the preference still in effect.
+                for (size_t j = 0; j < kNumAppearance; ++j) {
+                    appearance_items[j]->Check(
+                        kAppearanceEntries[j].value ==
+                        the_app->appearance());
+                }
+            }, appearance_items[i]->GetId());
+    }
+    mode->AppendSubMenu(appearance, "&Appearance");
+#endif
+
     mb->Append(mode, "&Modes");
 
     // ---- Trail ----
@@ -614,7 +677,7 @@ void StackCalcFrame::on_about(wxCommandEvent&) {
         wxT("Built with:\n")
         wxT("  • GMP 6.3.0           LGPL v3 (or GPL v2)\n")
         wxT("  • MPFR 4.2.2          LGPL v3 or later\n")
-        wxT("  • wxWidgets 3.2.10    wxWindows Library Licence v3.1"),
+        wxT("  • wxWidgets 3.4.0     wxWindows Library Licence v3.1"),
         wxT("About stackcalc"), wxOK | wxICON_INFORMATION, this);
 }
 
@@ -1448,6 +1511,14 @@ void TrailPanel::on_trail_copy(wxCommandEvent&) {
 
 // === StackCalcApp =============================================================
 
+#if wxCHECK_VERSION(3, 3, 0)
+bool StackCalcApp::apply_appearance(wxApp::Appearance a) {
+    if (SetAppearance(a) == wxApp::AppearanceResult::Failure) return false;
+    appearance_ = a;
+    return true;
+}
+#endif
+
 bool StackCalcApp::OnInit() {
     // Set the global "current" narrow-string conversion to UTF-8.
     // Note: this does NOT affect wxString(const char*) constructors —
@@ -1461,6 +1532,31 @@ bool StackCalcApp::OnInit() {
 
     // Drives wxStandardPaths::GetUserDataDir() to a "stackcalc" subdir.
     SetAppName("stackcalc");
+
+#if wxCHECK_VERSION(3, 3, 0)
+    // Opt into wxMSW dark mode before any window exists. Without an
+    // explicit SetAppearance() call a wxMSW 3.4 app renders light even
+    // on dark-mode Windows (the feature leans on undocumented APIs, so
+    // it stays opt-in until Microsoft makes them official). System
+    // follows Windows' "default app mode"; Light/Dark force it. On
+    // GTK/macOS System is already the default and forcing works there
+    // too, so this is portable as-is. The persisted preference (Modes >
+    // Appearance), if any, wins: parse just the "(appearance N)" line
+    // here — the frame re-reads the whole file for the rest of the
+    // session state after the window exists.
+    {
+        std::string contents;
+        int saved = 0;
+        if (read_state_file(state_file_path(), contents) &&
+            parse_appearance_line(contents, saved)) {
+            if (saved < 0 || saved > 2) saved = 0;
+            apply_appearance(static_cast<wxApp::Appearance>(saved));
+        } else {
+            apply_appearance(wxApp::Appearance::System);
+        }
+    }
+#endif
+
     auto* frame = new StackCalcFrame();
     frame->Show(true);
     return true;

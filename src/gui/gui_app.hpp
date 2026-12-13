@@ -18,6 +18,27 @@ class TrailPanel;
 class StackCalcApp : public wxApp {
 public:
     bool OnInit() override;
+
+#if wxCHECK_VERSION(3, 3, 0)
+    // UI appearance preference (Modes > Appearance), persisted in the
+    // state file as "(appearance N)": 0 = System (follow the OS),
+    // 1 = Light, 2 = Dark — the declaration order of wxApp::Appearance.
+    // wxMSW's dark mode (new in 3.4) is opt-in: without a SetAppearance()
+    // call the app renders light even on dark-mode Windows. System is
+    // the default and is a no-op on the other ports, which follow the
+    // desktop theme anyway; Light/Dark force the theme on every port.
+    wxApp::Appearance appearance() const { return appearance_; }
+
+    // Switch the appearance now and remember it as the preference.
+    // Returns false if wx rejects the switch (AppearanceResult::Failure
+    // — ports with no dark-mode support at all); the preference is left
+    // untouched then. CannotChange counts as success: the preference is
+    // recorded and applies to windows created from then on.
+    bool apply_appearance(wxApp::Appearance a);
+
+private:
+    wxApp::Appearance appearance_ = wxApp::Appearance::System;
+#endif
 };
 
 // Main calculator window. Hosts a wxSplitterWindow whose left pane is
